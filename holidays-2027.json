@@ -557,5 +557,23 @@
       "type": "observance",
       "day": "Rabu"
     }
-  ]
+  ],
+  "config": {
+    "hijri": {
+      "source": "https://sihat.kemenag.go.id/kalender-hijriah",
+      "monthStarts": [
+        {
+          "year": 1448,
+          "month": 6,
+          "start": "2026-11-11"
+        },
+        {
+          "year": 1448,
+          "month": 7,
+          "start": "2026-12-10"
+        }
+      ],
+      "offsetRules": []
+    }
+  }
 }

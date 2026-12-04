@@ -5,6 +5,8 @@ on:
     branches:
       - main
   workflow_dispatch:
+  # Called by sync-hijri.yml after it commits new data.
+  workflow_call:
 
 permissions:
   contents: read
@@ -18,6 +20,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # When called from sync-hijri.yml, deploy the commit it just pushed.
+          ref: ${{ github.ref }}
 
       - name: Setup Pages
         uses: actions/configure-pages@v4

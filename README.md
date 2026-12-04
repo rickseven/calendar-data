@@ -104,6 +104,56 @@ Observances di Indonesia **tidak diatur dalam satu dokumen tunggal**. Masing-mas
 2. Cek sumber resmi kementerian/lembaga atau naskah hukum bila perlu memastikan dasar penetapannya.
 3. Hitung ulang nama hari berdasarkan tahun data; jangan menyalin nama hari dari artikel tahun lain.
 
+## Kalender Hijriah (Kemenag)
+
+Tanggal Hijriah di app mengikuti **Kalender Hijriah Indonesia** terbitan Ditjen Bimas Islam Kemenag (kriteria MABIMS + hasil sidang isbat), bukan Umm al-Qura. Selisih keduanya tidak tetap: kadang 0 hari, kadang 1 hari, berganti tiap bulan.
+
+### Sumber data
+
+Kemenag tidak menyediakan API. Halaman [sihat.kemenag.go.id/kalender-hijriah](https://sihat.kemenag.go.id/kalender-hijriah) menanam tabel awal bulan resmi di salah satu file JavaScript-nya. Script `scripts/sync_hijri.py` mengambil tabel itu.
+
+### Otomatis
+
+Workflow **Sync Hijri calendar (Kemenag)** (`.github/workflows/sync-hijri.yml`) jalan setiap hari pukul 05:00 WIB:
+
+1. Menjalankan test, lalu scrape dan validasi data (format, panjang bulan 29/30 hari, selisih maksimal 2 hari dari Umm al-Qura).
+2. Jika ada perubahan: commit, push, lalu deploy ke GitHub Pages.
+3. Jika scrape atau validasi gagal: workflow gagal (GitHub mengirim email), **tidak ada file yang diubah**, app tetap memakai data terakhir.
+
+Bisa juga dijalankan manual dari tab **Actions → Sync Hijri calendar (Kemenag) → Run workflow**.
+
+### File yang dihasilkan
+
+- **`hijri-month-starts.json`**: daftar induk semua awal bulan yang pernah diambil. Bulan yang sudah keluar dari jendela situs Kemenag tetap disimpan.
+- **`holidays-{year}.json` → `config.hijri`**:
+  - `monthStarts`: awal bulan resmi di sekitar tahun tersebut. Dibaca app versi baru, tepat 100%.
+  - `offsetRules`: offset hari terhadap Umm al-Qura, diturunkan dari data yang sama, untuk **app versi lama** yang hanya mengenal `offsetRules`. Tepat kecuali di tanggal 30 yang tidak ada di Umm al-Qura (selisih 1 hari, script mencetak tanggalnya sebagai `note:`).
+
+Jangan edit `monthStarts` / `offsetRules` di `holidays-{year}.json` secara manual: akan ditimpa saat sync berikutnya. Edit `hijri-month-starts.json` lalu jalankan script.
+
+### Koreksi manual (misal hasil isbat berbeda dan situs belum update)
+
+1. Ubah entri di `hijri-month-starts.json` dan tambahkan `"locked": true` supaya tidak ditimpa scraper:
+   ```json
+   { "year": 1448, "month": 9, "start": "2027-02-08", "locked": true }
+   ```
+2. Jalankan `python scripts/sync_hijri.py --no-scrape` untuk membuat ulang `holidays-{year}.json`.
+3. Commit dan push. Hapus `"locked"` jika data situs sudah sesuai.
+
+### Menjalankan lokal
+
+```bash
+pip install -r scripts/requirements.txt
+python -m unittest discover scripts      # test
+python scripts/sync_hijri.py             # scrape + tulis file
+python scripts/sync_hijri.py --check     # hanya cek, exit 1 jika ada perubahan
+python scripts/sync_hijri.py --no-scrape # buat ulang dari hijri-month-starts.json
+```
+
+### Tahun baru
+
+Setelah membuat `holidays-{tahun}.json` baru, jalankan workflow sync (atau script) agar `config.hijri` terisi.
+
 ## Checklist: Membuat Data Tahun Baru
 
 Gunakan langkah-langkah berikut untuk membuat file `holidays-{tahun}.json` (contoh: `holidays-2027.json`):
@@ -128,7 +178,10 @@ Gunakan langkah-langkah berikut untuk membuat file `holidays-{tahun}.json` (cont
 - [ ] Cek pengumuman resmi atau dasar hukum bila tersedia dan hitung ulang nama hari
 - [ ] **Jangan masukkan** observances berbasis kalender lunar/keagamaan non-Masehi
 
-### 4. Validasi Akhir
+### 4. Kalender Hijriah
+- [ ] Jalankan workflow **Sync Hijri calendar (Kemenag)** atau `python scripts/sync_hijri.py` agar `config.hijri` terisi
+
+### 5. Validasi Akhir
 - [ ] Pastikan tidak ada tanggal yang salah (contoh: 31 Februari)
 - [ ] Pastikan field `"day"` cocok dengan tanggal (contoh: 1 Januari 2027 = Jumat)
 - [ ] Pastikan format JSON valid (bisa dicek dengan JSON linter)
