@@ -27,6 +27,8 @@ import datetime as dt
 import json
 import re
 import sys
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -36,6 +38,8 @@ PAGE_URL = "https://sihat.kemenag.go.id/kalender-hijriah"
 SOURCE_ID = "kemenag-sihat"
 MASTER_FILE = "hijri-month-starts.json"
 USER_AGENT = "Mozilla/5.0 (compatible; calendar-data-sync/1.0)"
+FETCH_ATTEMPTS = 3
+FETCH_BACKOFF_SECONDS = 10  # waits 10s, then 20s
 
 CHUNK_RE = re.compile(r"/_next/static/chunks/[A-Za-z0-9_.-]+\.js")
 TABLE_RE = re.compile(r'\{"\d{4}-\d{1,2}":"\d{4}-\d{2}-\d{2}"(?:,"\d{4}-\d{1,2}":"\d{4}-\d{2}-\d{2}")+\}')
@@ -144,10 +148,29 @@ class KemenagCalendar:
 # --------------------------------------------------------------------------
 
 
-def fetch(url: str) -> str:
+def fetch(url: str, *, attempts: int = FETCH_ATTEMPTS, sleep=time.sleep) -> str:
+    """GETs url, retrying connection resets, timeouts and 5xx responses.
+
+    The site sometimes drops connections; a 4xx is not retried because it
+    will not go away by itself.
+    """
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return response.read().decode("utf-8", errors="replace")
+    for attempt in range(1, attempts + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return response.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as exc:
+            if exc.code < 500 or attempt == attempts:
+                raise
+            error: Exception = exc
+        except OSError as exc:  # URLError, connection reset, timeout
+            if attempt == attempts:
+                raise
+            error = exc
+        delay = FETCH_BACKOFF_SECONDS * attempt
+        print(f"warning: {url}: {error}; retrying in {delay}s ({attempt}/{attempts})", file=sys.stderr)
+        sleep(delay)
+    raise AssertionError("unreachable")
 
 
 def scrape() -> dict[str, str]:
