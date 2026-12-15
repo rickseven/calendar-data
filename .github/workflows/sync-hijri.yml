@@ -20,6 +20,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Deploy key is on the main ruleset bypass list; GITHUB_TOKEN is not.
+          ssh-key: ${{ secrets.SYNC_DEPLOY_KEY }}
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -48,11 +51,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add hijri-month-starts.json holidays-*.json
-          git commit -m "chore(hijri): sync month starts from Kemenag"
+          git commit -m "chore(hijri): sync month starts from Kemenag [skip ci]"
           git push
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
-  # Pushes made with GITHUB_TOKEN do not trigger other workflows, so deploy here.
+  # The sync commit has [skip ci] so the push does not deploy it; deploy here.
   deploy:
     needs: sync
     if: needs.sync.outputs.changed == 'true'
