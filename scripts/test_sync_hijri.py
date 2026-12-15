@@ -4,7 +4,9 @@ import datetime as dt
 import json
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
+from unittest import mock
 
 import sync_hijri as s
 
@@ -137,6 +139,65 @@ class EndToEnd(unittest.TestCase):
             self.assertEqual(s.main(["--root", tmp, "--source-file", str(source)]), 2)
             self.assertEqual((root / "holidays-2026.json").read_text(encoding="utf-8"), original)
             self.assertFalse((root / s.MASTER_FILE).exists())
+
+
+class _Response:
+    def __init__(self, body: str):
+        self._body = body.encode()
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class FetchRetryTest(unittest.TestCase):
+    def _fetch(self, outcomes):
+        calls, sleeps = [], []
+
+        def fake_urlopen(request, timeout):
+            calls.append(request.full_url)
+            outcome = outcomes[len(calls) - 1]
+            if isinstance(outcome, Exception):
+                raise outcome
+            return _Response(outcome)
+
+        with mock.patch("urllib.request.urlopen", fake_urlopen):
+            try:
+                return s.fetch("https://example.test/", sleep=sleeps.append), calls, sleeps
+            except Exception as exc:
+                return exc, calls, sleeps
+
+    @staticmethod
+    def _http(code):
+        return urllib.error.HTTPError("https://example.test/", code, "x", {}, None)
+
+    def test_retries_connection_reset_then_succeeds(self):
+        result, calls, sleeps = self._fetch([ConnectionResetError(10054, "reset"), "ok"])
+        self.assertEqual(result, "ok")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(sleeps, [s.FETCH_BACKOFF_SECONDS])
+
+    def test_retries_server_error(self):
+        result, calls, _ = self._fetch([self._http(503), self._http(502), "ok"])
+        self.assertEqual(result, "ok")
+        self.assertEqual(len(calls), 3)
+
+    def test_gives_up_after_last_attempt(self):
+        result, calls, sleeps = self._fetch([TimeoutError()] * s.FETCH_ATTEMPTS)
+        self.assertIsInstance(result, TimeoutError)
+        self.assertEqual(len(calls), s.FETCH_ATTEMPTS)
+        self.assertEqual(len(sleeps), s.FETCH_ATTEMPTS - 1)
+
+    def test_does_not_retry_client_error(self):
+        result, calls, sleeps = self._fetch([self._http(404)])
+        self.assertIsInstance(result, urllib.error.HTTPError)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(sleeps, [])
 
 
 if __name__ == "__main__":
